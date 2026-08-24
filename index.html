@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+<meta name="theme-color" content="#0d0c14" />
+<title>Câmara de Testes — RPG</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="style.css" />
+</head>
+<body>
+<div id="app">
+
+  <!-- ============ TELA 1: SELEÇÃO E AJUSTE DE PERSONAGEM ============ -->
+  <section id="screen-select" class="screen active">
+    <div class="select-wrap">
+      <p class="eyebrow">câmara de testes · protótipo</p>
+      <h1 class="title">ESCOLHA UM<br/>NÚCLEO</h1>
+      <p class="subtitle">Selecione um arquétipo, ajuste os atributos e entre na câmara para testar o combate.</p>
+
+      <div id="char-cards" class="char-cards"></div>
+
+      <button id="btn-toggle-stats" class="link-btn">Ajustar atributos ▾</button>
+
+      <div id="stat-editor" class="stat-editor hidden">
+        <label class="field">
+          <span>Nome do personagem</span>
+          <input id="in-name" type="text" maxlength="16" />
+        </label>
+
+        <div class="slider-grid">
+          <label class="slider-field">
+            <span>PV (vida) <b id="val-hp"></b></span>
+            <input id="in-hp" type="range" min="20" max="300" step="1" />
+          </label>
+          <label class="slider-field">
+            <span>ATQ <b id="val-atk"></b></span>
+            <input id="in-atk" type="range" min="1" max="40" step="1" />
+          </label>
+          <label class="slider-field">
+            <span>DEF <b id="val-def"></b></span>
+            <input id="in-def" type="range" min="0" max="20" step="1" />
+          </label>
+          <label class="slider-field">
+            <span>PN máx. (magia) <b id="val-tp"></b></span>
+            <input id="in-tp" type="range" min="20" max="200" step="1" />
+          </label>
+          <label class="slider-field">
+            <span>Velocidade <b id="val-vel"></b></span>
+            <input id="in-vel" type="range" min="1" max="10" step="1" />
+          </label>
+        </div>
+
+        <div class="color-field">
+          <span>Cor do núcleo</span>
+          <div id="color-swatches" class="color-swatches"></div>
+        </div>
+      </div>
+
+      <button id="btn-start" class="primary-btn">Entrar na câmara →</button>
+    </div>
+  </section>
+
+  <!-- ============ TELA 2: CÂMARA (OVERWORLD + BATALHA) ============ -->
+  <section id="screen-game" class="screen">
+    <canvas id="game-canvas"></canvas>
+
+    <!-- HUD superior -->
+    <div id="hud">
+      <div class="hud-left">
+        <div id="hud-name">—</div>
+        <div class="bar hp"><div id="hud-hp-fill" class="fill"></div></div>
+        <div class="bar tp"><div id="hud-tp-fill" class="fill"></div></div>
+      </div>
+      <button id="btn-debug" class="icon-btn" aria-label="Abrir painel de debug">⚙</button>
+    </div>
+
+    <!-- Mensagem de fase -->
+    <div id="banner" class="banner hidden"></div>
+
+    <!-- Joystick virtual (overworld) -->
+    <div id="joystick" class="pad">
+      <div id="joystick-base" class="joystick-base"><div id="joystick-knob" class="joystick-knob"></div></div>
+    </div>
+    <button id="btn-interact" class="action-btn pad">Interagir</button>
+
+    <!-- Menu de ações de batalha -->
+    <div id="battle-menu" class="battle-menu hidden">
+      <button class="bmenu-btn" data-action="attack"><span class="ic">⚔</span>Ataque</button>
+      <button class="bmenu-btn" data-action="act"><span class="ic">💬</span>Ato</button>
+      <button class="bmenu-btn" data-action="magic"><span class="ic">✦</span>Magia</button>
+      <button class="bmenu-btn" data-action="defend"><span class="ic">🛡</span>Defesa</button>
+    </div>
+
+    <!-- Opções do ATO -->
+    <div id="act-menu" class="act-menu hidden"></div>
+
+    <!-- Barra de tempo do ataque -->
+    <div id="timing-wrap" class="timing-wrap hidden">
+      <div class="timing-track">
+        <div id="timing-target" class="timing-target"></div>
+        <div id="timing-marker" class="timing-marker"></div>
+      </div>
+      <button id="btn-timing-hit" class="primary-btn small">Golpear!</button>
+    </div>
+
+    <!-- Seletor de Modo do Núcleo (durante esquiva) -->
+    <div id="core-mode-select" class="core-mode-select hidden">
+      <button class="cmode-btn" data-mode="livre">Livre</button>
+      <button class="cmode-btn" data-mode="peso">Peso</button>
+      <button class="cmode-btn" data-mode="trilho">Trilho</button>
+    </div>
+
+    <!-- Painel de debug -->
+    <div id="debug-panel" class="debug-panel hidden">
+      <div class="debug-head">
+        <span>Painel de debug</span>
+        <button id="btn-debug-close" class="icon-btn small">✕</button>
+      </div>
+      <div class="debug-body">
+        <label class="dbg-row"><span>PV atual</span><input id="dbg-hp" type="range" min="0" max="300" /></label>
+        <label class="dbg-row"><span>PN atual</span><input id="dbg-tp" type="range" min="0" max="200" /></label>
+        <label class="dbg-row"><span>ATQ</span><input id="dbg-atk" type="range" min="1" max="40" /></label>
+        <label class="dbg-row"><span>DEF</span><input id="dbg-def" type="range" min="0" max="20" /></label>
+        <label class="dbg-row switch-row"><span>Modo deus (invencível)</span>
+          <input id="dbg-god" type="checkbox" />
+        </label>
+        <label class="dbg-row switch-row"><span>Mostrar hitboxes</span>
+          <input id="dbg-hitbox" type="checkbox" />
+        </label>
+        <label class="dbg-row"><span>Padrão forçado</span>
+          <select id="dbg-pattern">
+            <option value="auto">Automático</option>
+            <option value="chuva">Chuva</option>
+            <option value="espiral">Espiral</option>
+            <option value="paredes">Paredes</option>
+          </select>
+        </label>
+        <label class="dbg-row"><span>Dificuldade</span>
+          <input id="dbg-diff" type="range" min="1" max="5" step="1" />
+        </label>
+        <button id="btn-force-battle" class="secondary-btn">Forçar batalha agora</button>
+        <button id="btn-reset" class="secondary-btn">Reiniciar personagem</button>
+        <div class="dbg-log-title">Registro de teste</div>
+        <div id="dbg-log" class="dbg-log"></div>
+      </div>
+    </div>
+  </section>
+
+</div>
+<script src="game.js"></script>
+</body>
+</html>
