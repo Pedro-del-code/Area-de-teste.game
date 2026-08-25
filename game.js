@@ -27,6 +27,20 @@ const COLOR_OPTIONS = ['#ff5d73', '#63d9d1', '#ffbe4d', '#a484ff', '#7ee787', '#
 const MAGIC_BASE_COST = 30;
 const PATTERN_LABEL = { chuva: 'Chuva', espiral: 'Espiral', paredes: 'Paredes' };
 
+/* ---------- sala (maior que a tela — a câmera acompanha o jogador) ---------- */
+const ROOM = { w: 900, h: 680 };
+const WALL_MARGIN = 34;
+
+/* ---------- spritesheet do personagem ----------
+   Caminho do arquivo: public/sprites/player.png
+   Layout: 4 colunas (quadros de caminhada) x 4 linhas (direções: baixo, esquerda, direita, cima).
+   Esta é arte finalizada (cores próprias) — desenhada como está, sem tingimento.
+   Para usar outra arte, é só substituir o arquivo mantendo o mesmo tamanho de
+   quadro (ou ajustar frameW/frameH abaixo) — se o arquivo não carregar, o
+   jogo cai automaticamente de volta no círculo vetorial. */
+const SPRITE = { src: 'sprites/player.png', frameW: 60, frameH: 113, footInset: 4, cols: 4, rows: 4, fps: 8 };
+const DIR_ROW = { down: 0, left: 1, right: 2, up: 3 };
+
 /* ---------- estado global ---------- */
 const state = {
   screen: 'select',
@@ -34,10 +48,11 @@ const state = {
   char: null,
   keys: {},
   joystick: { active: false, dx: 0, dy: 0 },
-  player: { relX: 0.5, relY: 0.5 },
+  player: { x: 0, y: 0, dir: 'down', animFrame: 0, animTimer: 0 },
+  camera: { x0: 0, y0: 0 },
   room: null,
   battle: null,
-  debug: { god: false, hitbox: false, pattern: 'auto', diff: 3 },
+  debug: { god: false, hitbox: false, pattern: 'auto', diff: 3, sound: true },
   logEntries: [],
   hitFlash: 0,
   bannerTimeout: null,
@@ -152,15 +167,19 @@ function startOverworld() {
   state.screen = 'overworld';
   state.room = {
     dummies: [
-      { relX: 0.24, relY: 0.30, pattern: 'chuva', label: 'Alvo A · Chuva' },
-      { relX: 0.76, relY: 0.28, pattern: 'espiral', label: 'Alvo B · Espiral' },
-      { relX: 0.5, relY: 0.76, pattern: 'paredes', label: 'Alvo C · Paredes' },
+      { x: 150, y: 170, pattern: 'chuva', label: 'Alvo A · Chuva' },
+      { x: 750, y: 150, pattern: 'espiral', label: 'Alvo B · Espiral' },
+      { x: 460, y: 560, pattern: 'paredes', label: 'Alvo C · Paredes' },
     ],
     nearDummy: null,
   };
-  state.player.relX = 0.5;
-  state.player.relY = 0.55;
+  state.player.x = ROOM.w / 2;
+  state.player.y = ROOM.h / 2 + 40;
+  state.player.dir = 'down';
+  state.player.animFrame = 0;
+  state.player.animTimer = 0;
   resizeCanvas();
+  updateCamera();
   showOverworldUI();
   updateHud();
   addLog(`Personagem "${state.char.name}" pronto para testes.`);
@@ -188,15 +207,72 @@ function showBattleUI() {
 }
 
 /* ============================================================
-   OVERWORLD
+   SPRITE DO PERSONAGEM
    ============================================================ */
-function playArea() {
+const spriteImg = new Image();
+let spriteReady = false;
+spriteImg.onload = () => { spriteReady = true; };
+spriteImg.onerror = () => { spriteReady = false; };
+spriteImg.src = SPRITE.src;
+
+function drawPlayerSprite(sx, sy) {
+  // sombra de contato no chão
+  ctx.save();
+  ctx.beginPath();
+  ctx.ellipse(sx, sy + 4, 12, 4, 0, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(0,0,0,0.32)';
+  ctx.fill();
+  ctx.restore();
+
+  const dx = sx - SPRITE.frameW / 2;
+  const dy = sy - (SPRITE.frameH - SPRITE.footInset);
+
+  if (spriteReady) {
+    const row = DIR_ROW[state.player.dir] ?? 0;
+    const col = state.player.animFrame;
+    ctx.save();
+    // brilho suave com a cor do núcleo escolhida (a arte em si mantém as cores originais)
+    ctx.shadowColor = state.char.color;
+    ctx.shadowBlur = 8;
+    ctx.drawImage(
+      spriteImg, col * SPRITE.frameW, row * SPRITE.frameH, SPRITE.frameW, SPRITE.frameH,
+      dx, dy, SPRITE.frameW, SPRITE.frameH
+    );
+    ctx.restore();
+  } else {
+    // reserva: até o sprite carregar (ou se o arquivo faltar), usa o círculo vetorial
+    ctx.save();
+    ctx.shadowColor = state.char.color;
+    ctx.shadowBlur = 16;
+    ctx.beginPath();
+    ctx.arc(sx, sy, 14, 0, Math.PI * 2);
+    ctx.fillStyle = state.char.color;
+    ctx.fill();
+    ctx.restore();
+  }
+}
+
+/* ============================================================
+   OVERWORLD (sala maior que a tela — câmera segue o jogador)
+   ============================================================ */
+function viewport() {
   return { x0: 24, y0: 96, x1: VIEW.w - 24, y1: VIEW.h - 150 };
+}
+function cameraAxis(playerPos, viewSize, roomSize) {
+  if (roomSize <= viewSize) return (roomSize - viewSize) / 2;
+  return clamp(playerPos - viewSize / 2, 0, roomSize - viewSize);
+}
+function updateCamera() {
+  const vp = viewport();
+  state.camera.x0 = cameraAxis(state.player.x, vp.x1 - vp.x0, ROOM.w);
+  state.camera.y0 = cameraAxis(state.player.y, vp.y1 - vp.y0, ROOM.h);
+}
+function worldToScreen(wx, wy) {
+  const vp = viewport();
+  return { x: vp.x0 + (wx - state.camera.x0), y: vp.y0 + (wy - state.camera.y0) };
 }
 
 function updateOverworld(dt) {
-  const area = playArea();
-  const w = area.x1 - area.x0, h = area.y1 - area.y0;
   let mvx = 0, mvy = 0;
   if (state.keys['ArrowLeft'] || state.keys['a']) mvx -= 1;
   if (state.keys['ArrowRight'] || state.keys['d']) mvx += 1;
@@ -204,16 +280,32 @@ function updateOverworld(dt) {
   if (state.keys['ArrowDown'] || state.keys['s']) mvy += 1;
   if (state.joystick.active) { mvx += state.joystick.dx; mvy += state.joystick.dy; }
   const len = Math.hypot(mvx, mvy);
-  if (len > 0.05) { mvx /= len; mvy /= len; state.player.facing = Math.atan2(mvy, mvx); }
+  const moving = len > 0.08;
+  if (moving) {
+    mvx /= len; mvy /= len;
+    state.player.dir = Math.abs(mvx) > Math.abs(mvy) ? (mvx > 0 ? 'right' : 'left') : (mvy > 0 ? 'down' : 'up');
+  }
   const speedPx = 46 + state.char.vel * 20;
-  state.player.relX = clamp(state.player.relX + (mvx * speedPx * dt) / w, 0, 1);
-  state.player.relY = clamp(state.player.relY + (mvy * speedPx * dt) / h, 0, 1);
+  state.player.x = clamp(state.player.x + mvx * speedPx * dt, WALL_MARGIN, ROOM.w - WALL_MARGIN);
+  state.player.y = clamp(state.player.y + mvy * speedPx * dt, WALL_MARGIN, ROOM.h - WALL_MARGIN);
 
-  const px = area.x0 + state.player.relX * w, py = area.y0 + state.player.relY * h;
+  // ciclo de animação de caminhada (para quando parado)
+  if (moving) {
+    state.player.animTimer += dt;
+    if (state.player.animTimer > 1 / SPRITE.fps) {
+      state.player.animTimer = 0;
+      state.player.animFrame = (state.player.animFrame + 1) % SPRITE.cols;
+    }
+  } else {
+    state.player.animFrame = 0;
+    state.player.animTimer = 0;
+  }
+
+  updateCamera();
+
   let near = null;
   for (const d of state.room.dummies) {
-    const dx = area.x0 + d.relX * w, dy = area.y0 + d.relY * h;
-    if (dist(px, py, dx, dy) < 48) { near = d; break; }
+    if (dist(state.player.x, state.player.y, d.x, d.y) < 52) { near = d; break; }
   }
   state.room.nearDummy = near;
   if (near) {
@@ -226,47 +318,60 @@ function updateOverworld(dt) {
 }
 
 function drawOverworld() {
-  const area = playArea();
-  const w = area.x1 - area.x0, h = area.y1 - area.y0;
+  const vp = viewport();
+  const floorTL = worldToScreen(WALL_MARGIN, WALL_MARGIN);
+  const floorBR = worldToScreen(ROOM.w - WALL_MARGIN, ROOM.h - WALL_MARGIN);
+  const fx = floorTL.x, fy = floorTL.y, fw = floorBR.x - fx, fh = floorBR.y - fy;
+
+  ctx.save();
+  // recorta tudo da sala ao viewport — a sala é maior que a tela, então isso
+  // evita que o piso/grade "vazem" por baixo da HUD e dos controles
+  ctx.beginPath();
+  ctx.rect(vp.x0, vp.y0, vp.x1 - vp.x0, vp.y1 - vp.y0);
+  ctx.clip();
 
   // piso da câmara
-  ctx.save();
   ctx.fillStyle = 'rgba(28,24,41,0.55)';
-  roundRect(area.x0, area.y0, w, h, 18);
+  roundRect(fx, fy, fw, fh, 18);
   ctx.fill();
   ctx.setLineDash([6, 7]);
   ctx.strokeStyle = 'rgba(148,141,168,0.55)';
   ctx.lineWidth = 2;
-  roundRect(area.x0, area.y0, w, h, 18);
+  roundRect(fx, fy, fw, fh, 18);
   ctx.stroke();
   ctx.setLineDash([]);
 
-  // grade interna
+  // grade interna, alinhada ao mundo (acompanha a rolagem da câmera)
+  ctx.save();
+  roundRect(fx, fy, fw, fh, 18);
+  ctx.clip();
   ctx.strokeStyle = 'rgba(148,141,168,0.14)';
   ctx.lineWidth = 1;
-  const cell = 40;
-  for (let x = area.x0 + cell; x < area.x1; x += cell) {
-    ctx.beginPath(); ctx.moveTo(x, area.y0); ctx.lineTo(x, area.y1); ctx.stroke();
+  const cell = 44;
+  const offX = ((WALL_MARGIN - state.camera.x0) % cell + cell) % cell;
+  const offY = ((WALL_MARGIN - state.camera.y0) % cell + cell) % cell;
+  for (let x = vp.x0 + offX; x < vp.x1; x += cell) {
+    ctx.beginPath(); ctx.moveTo(x, vp.y0); ctx.lineTo(x, vp.y1); ctx.stroke();
   }
-  for (let y = area.y0 + cell; y < area.y1; y += cell) {
-    ctx.beginPath(); ctx.moveTo(area.x0, y); ctx.lineTo(area.x1, y); ctx.stroke();
+  for (let y = vp.y0 + offY; y < vp.y1; y += cell) {
+    ctx.beginPath(); ctx.moveTo(vp.x0, y); ctx.lineTo(vp.x1, y); ctx.stroke();
   }
   ctx.restore();
 
   // alvos de teste
   state.room.dummies.forEach((d) => {
-    const x = area.x0 + d.relX * w, y = area.y0 + d.relY * h;
+    const s = worldToScreen(d.x, d.y);
     const isNear = state.room.nearDummy === d;
     ctx.save();
     if (isNear) {
       ctx.beginPath();
-      ctx.arc(x, y, 30 + Math.sin(performance.now() / 180) * 3, 0, Math.PI * 2);
+      ctx.arc(s.x, s.y, 30 + Math.sin(performance.now() / 180) * 3, 0, Math.PI * 2);
       ctx.strokeStyle = 'rgba(255,190,77,0.65)';
       ctx.lineWidth = 2;
       ctx.stroke();
     }
     ctx.beginPath();
-    ctx.arc(x, y, 20, 0, Math.PI * 2);
+    ctx.arc(s.x, s.y, 20, 0, Math.PI * 2);
     ctx.fillStyle = 'rgba(164,132,255,0.18)';
     ctx.fill();
     ctx.strokeStyle = '#a484ff';
@@ -275,19 +380,14 @@ function drawOverworld() {
     ctx.fillStyle = '#e9e4fb';
     ctx.font = '11px Inter, sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText(d.label.split(' · ')[0], x, y + 4);
+    ctx.fillText(d.label.split(' · ')[0], s.x, s.y + 4);
     ctx.restore();
   });
 
-  // jogador
-  const px = area.x0 + state.player.relX * w, py = area.y0 + state.player.relY * h;
-  ctx.save();
-  ctx.shadowColor = state.char.color;
-  ctx.shadowBlur = 16;
-  ctx.beginPath();
-  ctx.arc(px, py, 14, 0, Math.PI * 2);
-  ctx.fillStyle = state.char.color;
-  ctx.fill();
+  // jogador (sprite com direção/animação, recorrendo ao círculo se a imagem não carregar)
+  const p = worldToScreen(state.player.x, state.player.y);
+  drawPlayerSprite(p.x, p.y);
+
   ctx.restore();
 }
 
@@ -329,7 +429,7 @@ function updateBattleMenuUI() {
   if (!state.battle) return;
   const spareReady = state.battle.enemy.mercy >= 100;
   const atkBtn = document.querySelector('.bmenu-btn[data-action="attack"]');
-  atkBtn.innerHTML = spareReady ? '<span class="ic">🕊</span>Poupar' : '<span class="ic">⚔</span>Ataque';
+  atkBtn.innerHTML = spareReady ? '<span class="ic">🕊</span>Poupar' : '<span class="ic">⚔</span>Lutar';
   const magicBtn = document.querySelector('.bmenu-btn[data-action="magic"]');
   magicBtn.disabled = state.char.tp < MAGIC_BASE_COST;
   magicBtn.innerHTML = state.char.tp >= state.char.tpMax
@@ -438,7 +538,7 @@ function resolveTiming() {
   else if (distC < t.targetW / 2) { mult = 1.15; grade = 'Acerto'; }
   else { mult = 0.5; grade = 'Errou'; }
   const dmg = Math.max(1, Math.round(state.char.atk * mult) - state.battle.enemy.def);
-  addLog(`Ataque (${grade}): ${dmg} de dano.`);
+  addLog(`Lutar (${grade}): ${dmg} de dano.`);
   $('#timing-wrap').classList.add('hidden');
   state.battle.phase = 'menu';
   resolvePlayerAction(dmg, {});
@@ -578,6 +678,7 @@ function updateDodge(dt) {
         state.char.hp = Math.max(0, state.char.hp - dmg);
         dg.totalDamage += dmg;
         state.hitFlash = 0.8;
+        playHitSound();
         break;
       }
     }
@@ -668,6 +769,8 @@ function drawBattle() {
   ctx.stroke();
   ctx.setLineDash([]);
   ctx.restore();
+  drawCornerBrackets(box.x0, box.y0, box.x1, box.y1, 16,
+    state.hitFlash > 0 ? 'rgba(255,93,115,0.9)' : 'rgba(164,132,255,0.85)');
 
   // inimigo
   const ex = box.x0 + bw / 2, ey = box.y0 + bh * 0.28;
@@ -758,6 +861,22 @@ function roundRect(x, y, w, h, r) {
   ctx.closePath();
 }
 
+// cantos em "L" (estilo mira/HUD) para dar acabamento à caixa de batalha —
+// um acabamento próprio do jogo, diferente de qualquer referência externa.
+function drawCornerBrackets(x0, y0, x1, y1, len, color) {
+  ctx.save();
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 2;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(x0, y0 + len); ctx.lineTo(x0, y0); ctx.lineTo(x0 + len, y0);
+  ctx.moveTo(x1 - len, y0); ctx.lineTo(x1, y0); ctx.lineTo(x1, y0 + len);
+  ctx.moveTo(x1, y1 - len); ctx.lineTo(x1, y1); ctx.lineTo(x1 - len, y1);
+  ctx.moveTo(x0 + len, y1); ctx.lineTo(x0, y1); ctx.lineTo(x0, y1 - len);
+  ctx.stroke();
+  ctx.restore();
+}
+
 /* ============================================================
    HUD / BANNER / LOG
    ============================================================ */
@@ -801,6 +920,7 @@ function syncDebugPanelFromState() {
   $('#dbg-def').value = state.char.def;
   $('#dbg-god').checked = state.debug.god;
   $('#dbg-hitbox').checked = state.debug.hitbox;
+  $('#dbg-sound').checked = state.debug.sound;
   $('#dbg-pattern').value = state.debug.pattern;
   $('#dbg-diff').value = state.debug.diff;
 }
@@ -815,6 +935,7 @@ $('#dbg-atk').addEventListener('input', (e) => { state.char.atk = Number(e.targe
 $('#dbg-def').addEventListener('input', (e) => { state.char.def = Number(e.target.value); });
 $('#dbg-god').addEventListener('change', (e) => { state.debug.god = e.target.checked; });
 $('#dbg-hitbox').addEventListener('change', (e) => { state.debug.hitbox = e.target.checked; });
+$('#dbg-sound').addEventListener('change', (e) => { state.debug.sound = e.target.checked; });
 $('#dbg-pattern').addEventListener('change', (e) => { state.debug.pattern = e.target.value; });
 $('#dbg-diff').addEventListener('input', (e) => { state.debug.diff = Number(e.target.value); });
 $('#btn-force-battle').addEventListener('pointerdown', () => {
@@ -831,6 +952,57 @@ $('#btn-reset').addEventListener('pointerdown', () => {
   updateHud();
   if (state.battle) updateBattleMenuUI();
 });
+
+/* ============================================================
+   SOM (sintetizado via Web Audio API — sem arquivos externos)
+   ============================================================ */
+let audioCtx = null;
+function ensureAudioCtx() {
+  if (!audioCtx) {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (AC) audioCtx = new AC();
+  }
+  return audioCtx;
+}
+function playHitSound() {
+  if (!state.debug.sound) return;
+  const ac = ensureAudioCtx();
+  if (!ac) return;
+  if (ac.state === 'suspended') ac.resume();
+  const now = ac.currentTime;
+
+  // tom curto e descendente (o "impacto")
+  const osc = ac.createOscillator();
+  const gain = ac.createGain();
+  osc.type = 'square';
+  osc.frequency.setValueAtTime(220, now);
+  osc.frequency.exponentialRampToValueAtTime(65, now + 0.14);
+  gain.gain.setValueAtTime(0.22, now);
+  gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+  osc.connect(gain).connect(ac.destination);
+  osc.start(now);
+  osc.stop(now + 0.17);
+
+  // rajada curta de ruído para dar "peso" ao golpe
+  const bufferSize = Math.floor(ac.sampleRate * 0.06);
+  const buffer = ac.createBuffer(1, bufferSize, ac.sampleRate);
+  const data = buffer.getChannelData(0);
+  for (let i = 0; i < bufferSize; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / bufferSize);
+  const noise = ac.createBufferSource();
+  noise.buffer = buffer;
+  const noiseGain = ac.createGain();
+  noiseGain.gain.setValueAtTime(0.18, now);
+  noiseGain.gain.exponentialRampToValueAtTime(0.001, now + 0.07);
+  noise.connect(noiseGain).connect(ac.destination);
+  noise.start(now);
+}
+// navegadores exigem um gesto do usuário para liberar áudio — destrava no primeiro toque
+function unlockAudioOnce() {
+  const ac = ensureAudioCtx();
+  if (ac && ac.state === 'suspended') ac.resume();
+  document.removeEventListener('pointerdown', unlockAudioOnce);
+}
+document.addEventListener('pointerdown', unlockAudioOnce, { once: true });
 
 /* ============================================================
    ENTRADA: TECLADO, JOYSTICK, PONTEIRO
@@ -888,11 +1060,9 @@ canvas.addEventListener('pointerdown', (e) => {
   const rect = canvas.getBoundingClientRect();
   const px = e.clientX - rect.left, py = e.clientY - rect.top;
   if (state.screen === 'overworld' && state.room) {
-    const area = playArea();
-    const w = area.x1 - area.x0, h = area.y1 - area.y0;
     for (const d of state.room.dummies) {
-      const dx = area.x0 + d.relX * w, dy = area.y0 + d.relY * h;
-      if (dist(px, py, dx, dy) < 30) { startBattle(d); return; }
+      const s = worldToScreen(d.x, d.y);
+      if (dist(px, py, s.x, s.y) < 30) { startBattle(d); return; }
     }
   } else if (state.screen === 'battle' && state.battle && state.battle.phase === 'dodge') {
     dragging = true;

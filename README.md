@@ -13,8 +13,21 @@ pensado primeiro para toque em celular.
 - **Seleção e ajuste de personagem**: 3 arquétipos originais (Vex, Isolde,
   Bram) com sliders para editar PV, ATQ, DEF, PN máximo e velocidade antes
   de testar, além de cor do núcleo customizável.
-- **Overworld**: sala com 3 alvos de teste, joystick virtual (arraste) +
-  botão "Interagir" para mobile, também jogável com WASD/setas no desktop.
+- **Overworld com câmera**: a sala (900×680) é maior que a tela — a câmera
+  segue o personagem e é travada nas bordas da sala. 3 alvos de teste
+  espalhados pelo espaço, joystick virtual (arraste) + botão "Interagir"
+  para mobile, também jogável com WASD/setas no desktop.
+- **Sprite do personagem**: o jogador é desenhado a partir de uma
+  spritesheet própria (4 direções × 4 quadros de caminhada) com animação
+  conforme o movimento, em vez do círculo vetorial original. Veja a seção
+  [Sprites do personagem](#sprites-do-personagem) abaixo.
+- **Menu de batalha**: Lutar, Agir, Magia e Poupar (este último substitui
+  automaticamente "Lutar" quando a mercê do alvo chega a 100%) — caixa e
+  botões com acabamento de cantos em "L", estilo mira/HUD.
+- **Som ao levar dano**: um efeito sonoro curto (sintetizado por código,
+  sem arquivos de áudio) toca sempre que um disparo acerta o personagem na
+  fase de esquiva. Pode ser desligado no painel de debug ("Som ao levar
+  dano").
 - **Batalha por turnos**: Ataque (minigame de barra de tempo), Ato (opções
   que alteram agressividade/mercê do alvo, permitindo poupar ao final),
   Magia (custa PN, vira habilidade especial única quando o PN está cheio) e
@@ -65,16 +78,63 @@ deploy via Blueprint:
 O Render injeta automaticamente a variável `PORT`, que o `server.js` já
 respeita — não precisa configurar nada extra.
 
+## Sprites do personagem
+
+O caminho oficial para a arte do personagem é `public/sprites/player.png`
+— o `server.js` já serve essa pasta estaticamente, então basta substituir
+o arquivo para trocar a arte, sem mexer em código.
+
+- **Formato**: spritesheet única, 4 colunas (quadros de caminhada) × 4
+  linhas (direções: baixo, esquerda, direita, cima), quadro de 60×113 px
+  (sheet completa: 240×452 px). Esses valores ficam no topo do
+  `game.js`, na constante `SPRITE` — mude `frameW`/`frameH`/`cols`/`rows`
+  se usar outro tamanho.
+- **Arte atual**: extraída da referência 4×4 enviada (fundo removido
+  preservando cabelo/calça pretos, quadros alinhados pelos pés para não
+  "flutuar" ao animar). É arte com cor própria — o jogo desenha os quadros
+  como estão, sem tingimento; a cor do núcleo escolhida na tela de seleção
+  agora aparece como um brilho suave ao redor do personagem e na esfera de
+  esquiva da batalha, em vez de colorir a arte.
+- **Reserva automática**: se o arquivo não existir ou não carregar, o
+  jogo volta sozinho a desenhar o círculo vetorial de antes — nada
+  quebra.
+- **Placeholder procedural**: `generate_sprite.py` (usa Pillow) gera um
+  boneco simples caso você queira recomeçar do zero ou testar o pipeline
+  sem arte própria — não é o que está em uso agora.
+- **Por personagem**: hoje os 3 arquétipos compartilham a mesma
+  spritesheet. Para dar uma arte própria a cada um, adicione um campo
+  `sprite` em cada preset (`PRESETS`, em `game.js`) e use esse caminho em
+  vez de `SPRITE.src` fixo.
+
+## Sobre a interface de batalha (caixa e menu)
+
+Duas das imagens de referência enviadas mostravam uma caixa com cantos
+ornamentados e um menu "Lutar/Agir/Item/Poupar" muito próximos do estilo
+visual e da estrutura de menu do Undertale/Deltarune — algo bem específico
+e reconhecível dessas obras, não só uma convenção genérica do gênero.
+Optei por não embutir esses dois arquivos de imagem diretamente no jogo.
+Em vez disso, apliquei a mesma ideia (caixa de batalha + botões de ação)
+com um acabamento visual próprio do projeto — cantos em "L" (estilo
+mira/HUD) nas cores já usadas no jogo — e mantive os rótulos Lutar/Agir
+(sinônimos diretos do que já existia) e Poupar (que já era dinâmico no
+menu). Não incluí "Item" como opção separada porque isso exigiria um
+sistema de inventário real, que ainda não existe — o 4º botão continua
+sendo "Magia" (custa PN). Se quiser, posso implementar um sistema de itens
+de verdade num próximo passo.
+
 ## Estrutura
 
 ```
 ├── package.json
 ├── render.yaml
 ├── server.js
+├── generate_sprite.py     (gera o placeholder da spritesheet)
 └── public/
     ├── index.html
     ├── style.css
-    └── game.js
+    ├── game.js
+    └── sprites/
+        └── player.png     (spritesheet do personagem, veja acima)
 ```
 
 ## Observações

@@ -248,17 +248,26 @@ input[type=range]::-moz-range-thumb{
   display:grid; grid-template-columns: 1fr 1fr; gap:10px; z-index:5;
 }
 .bmenu-btn{
+  position: relative;
   display:flex; align-items:center; justify-content:center; gap:8px;
   background: var(--panel); border: 1px solid var(--border-soft); color: var(--text);
   border-radius: 12px; padding: 16px 10px; font-size: 14px; font-weight:700; cursor:pointer;
+  --accent: var(--border-soft);
 }
 .bmenu-btn:active{ transform: scale(.97); }
 .bmenu-btn .ic{ font-size:16px; }
-.bmenu-btn[data-action="attack"]{ border-color: var(--rose); }
-.bmenu-btn[data-action="magic"]{ border-color: var(--cyan); }
-.bmenu-btn[data-action="defend"]{ border-color: var(--gold); }
-.bmenu-btn[data-action="act"]{ border-color: var(--violet); }
+.bmenu-btn[data-action="attack"]{ border-color: var(--rose); --accent: var(--rose); }
+.bmenu-btn[data-action="magic"]{ border-color: var(--cyan); --accent: var(--cyan); }
+.bmenu-btn[data-action="defend"]{ border-color: var(--gold); --accent: var(--gold); }
+.bmenu-btn[data-action="act"]{ border-color: var(--violet); --accent: var(--violet); }
 .bmenu-btn:disabled{ opacity:.35; }
+/* cantos em "L" (estilo mira/HUD), acabamento próprio do jogo */
+.bmenu-btn::before, .bmenu-btn::after{
+  content:''; position:absolute; width:9px; height:9px; pointer-events:none;
+  border-color: var(--accent); border-style: solid; opacity:.9;
+}
+.bmenu-btn::before{ top:4px; left:4px; border-width:2px 0 0 2px; }
+.bmenu-btn::after{ bottom:4px; right:4px; border-width:0 2px 2px 0; }
 
 .act-menu{
   position:absolute; left:10px; right:10px; bottom: calc(14px + var(--safe-b));
